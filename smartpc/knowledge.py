@@ -1278,8 +1278,12 @@ def load_knowledge(path: str | Path) -> KnowledgeBase:
         raw_text = file_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise KnowledgeValidationError([f"Unable to read knowledge base file '{file_path}': {exc}"]) from exc
+    except UnicodeDecodeError as exc:
+        raise KnowledgeValidationError([f"Invalid UTF-8 in knowledge base file '{file_path}' at byte {exc.start}"]) from exc
     try:
         data = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         raise KnowledgeValidationError([f"Malformed JSON in '{file_path}': {exc.msg} at line {exc.lineno}"]) from exc
+    except (ValueError, RecursionError) as exc:
+        raise KnowledgeValidationError([f"Unsupported JSON value or nesting in '{file_path}'"]) from exc
     return validate_knowledge(data)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -19,9 +20,63 @@ from smartpc.models import (
 )
 from smartpc.recommendation import recommend_desktops, recommend_laptops
 
+MAX_MONETARY_VND = 9_007_199_254_740_991
+STRICT_ASCII_INT_RE = re.compile(r"^[0-9]+$")
+
 
 def _is_strict_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def parse_strict_vnd_input(
+    raw_value: Any,
+    *,
+    field_label: str,
+    allow_blank: bool,
+    allow_zero: bool,
+    max_value: int = MAX_MONETARY_VND,
+) -> tuple[int | None, str | None]:
+    if raw_value is None:
+        if allow_blank:
+            return None, None
+        return None, f"{field_label} không được để trống; vui lòng nhập số nguyên dương (VND)."
+    if not isinstance(raw_value, str):
+        return None, f"{field_label} phải là chuỗi chữ số nguyên hợp lệ (VND)."
+    cleaned = raw_value.strip()
+    if not cleaned:
+        if allow_blank:
+            return None, None
+        return None, f"{field_label} không được để trống; vui lòng nhập số nguyên dương (VND)."
+    max_digits = len(str(max_value))
+    if len(cleaned) > max_digits:
+        return (
+            None,
+            f"{field_label} vượt quá độ dài hợp lệ ({max_digits} chữ số); giới hạn tối đa {format_vnd(max_value)}.",
+        )
+    if "e" in cleaned or "E" in cleaned:
+        return (
+            None,
+            f"{field_label} không chấp nhận ký hiệu khoa học ('{cleaned}'); vui lòng nhập số nguyên đầy đủ bằng chữ số (VND).",
+        )
+    if "." in cleaned:
+        return (
+            None,
+            f"{field_label} không chấp nhận số thập phân hoặc dấu chấm ('{cleaned}'); vui lòng nhập số nguyên bằng chữ số (VND).",
+        )
+    if not STRICT_ASCII_INT_RE.fullmatch(cleaned):
+        return (
+            None,
+            f"{field_label} phải là số nguyên hợp lệ chỉ gồm chữ số 0-9 ('{cleaned}' không hợp lệ).",
+        )
+    parsed = int(cleaned)
+    if not allow_zero and parsed == 0:
+        return None, f"{field_label} phải là số nguyên dương (> 0 VND)."
+    if parsed > max_value:
+        return (
+            None,
+            f"{field_label} vượt quá giới hạn hợp lệ tối đa ({format_vnd(max_value)}).",
+        )
+    return parsed, None
 
 
 def validate_user_input(
@@ -32,6 +87,10 @@ def validate_user_input(
 
     if not _is_strict_int(req.budget_vnd) or req.budget_vnd <= 0:
         errors.append("Ngân sách phải là số nguyên dương (VND).")
+    elif req.budget_vnd > MAX_MONETARY_VND:
+        errors.append(
+            f"Ngân sách vượt quá giới hạn hợp lệ tối đa ({format_vnd(MAX_MONETARY_VND)})."
+        )
 
     purposes_clean: list[str] = []
     if isinstance(req.purposes, (str, bytes)) or not isinstance(req.purposes, (list, tuple, set)):
@@ -77,7 +136,15 @@ def validate_user_input(
     if req.peripheral_budget_vnd is not None:
         if not _is_strict_int(req.peripheral_budget_vnd) or req.peripheral_budget_vnd < 0:
             errors.append("Ngân sách dự phòng ngoại vi phải là số nguyên không âm (VND).")
-        elif _is_strict_int(req.budget_vnd) and req.budget_vnd > 0 and req.peripheral_budget_vnd > req.budget_vnd:
+        elif req.peripheral_budget_vnd > MAX_MONETARY_VND:
+            errors.append(
+                f"Ngân sách dự phòng ngoại vi vượt quá giới hạn hợp lệ tối đa ({format_vnd(MAX_MONETARY_VND)})."
+            )
+        elif (
+            _is_strict_int(req.budget_vnd)
+            and 0 < req.budget_vnd <= MAX_MONETARY_VND
+            and req.peripheral_budget_vnd > req.budget_vnd
+        ):
             errors.append(
                 f"Ngân sách dự phòng ngoại vi ({format_vnd(req.peripheral_budget_vnd)}) "
                 f"không được lớn hơn tổng ngân sách ({format_vnd(req.budget_vnd)})."

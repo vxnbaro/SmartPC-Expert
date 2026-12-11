@@ -316,5 +316,95 @@ class TestConsultationService(unittest.TestCase):
         self.assertEqual(res_no_specs.device_results, ())
 
 
+    def test_bug008_to_011_strict_monetary_parser_and_out_of_range_bounds(self) -> None:
+        from smartpc.service import MAX_MONETARY_VND, parse_strict_vnd_input
+
+        val_ok, err_ok = parse_strict_vnd_input("15000000", field_label="Ngân sách", allow_blank=False, allow_zero=False)
+        self.assertEqual(val_ok, 15000000)
+        self.assertIsNone(err_ok)
+
+        val_zero, err_zero = parse_strict_vnd_input("0", field_label="Dự phòng", allow_blank=True, allow_zero=True)
+        self.assertEqual(val_zero, 0)
+        self.assertIsNone(err_zero)
+
+        val_blank, err_blank = parse_strict_vnd_input("   ", field_label="Dự phòng", allow_blank=True, allow_zero=True)
+        self.assertIsNone(val_blank)
+        self.assertIsNone(err_blank)
+
+        val_max, err_max = parse_strict_vnd_input(str(MAX_MONETARY_VND), field_label="Ngân sách", allow_blank=False, allow_zero=False)
+        self.assertEqual(val_max, MAX_MONETARY_VND)
+        self.assertIsNone(err_max)
+
+        bad_budget_inputs = [
+            "",
+            "   ",
+            "0",
+            "-0",
+            "-1000000",
+            "15000000.7",
+            "15000000.0",
+            "1e7",
+            "1E7",
+            "2e6",
+            "+15000000",
+            "15,000,000",
+            "15_000_000",
+            "15 000 000",
+            "9007199254740992",
+            "abc",
+            "١٥٠٠٠٠٠٠",
+        ]
+        for raw in bad_budget_inputs:
+            val, err = parse_strict_vnd_input(raw, field_label="Ngân sách", allow_blank=False, allow_zero=False)
+            self.assertIsNone(val, f"Budget {raw!r} must not parse")
+            self.assertIsNotNone(err, f"Budget {raw!r} must return error")
+
+        bad_reserve_inputs = [
+            "-1",
+            "-0",
+            "2e6",
+            "2E6",
+            "2500000.5",
+            "0.0",
+            "+0",
+            "2,000,000",
+            "9007199254740992",
+        ]
+        for raw in bad_reserve_inputs:
+            val, err = parse_strict_vnd_input(raw, field_label="Dự phòng", allow_blank=True, allow_zero=True)
+            self.assertIsNone(val, f"Reserve {raw!r} must not parse")
+            self.assertIsNotNone(err, f"Reserve {raw!r} must return error")
+
+        over_max_req = UserRequirements(
+            budget_vnd=MAX_MONETARY_VND + 1,
+            purposes=["office"],
+            device_preference="auto",
+            mobility="medium",
+            workload="light",
+            upgrade_priority=False,
+            has_peripherals=True,
+        )
+        res_over = consult(over_max_req, self.kb)
+        self.assertFalse(res_over.ok)
+        self.assertTrue(res_over.errors)
+
+
+    def test_bug013_014_monetary_length_and_unsigned_zero(self) -> None:
+        from smartpc.service import MAX_MONETARY_VND, parse_strict_vnd_input
+
+        for allow_zero in (False, True):
+            for raw in ("9" * 4400, "0" * 4400, "0" * 4400 + "1", "-" + "0" * 4400, "-00", "-000", " -000 ", "+00", "9" * 17, str(MAX_MONETARY_VND + 1)):
+                with self.subTest(length=len(raw), prefix=raw[:8], allow_zero=allow_zero):
+                    value, error = parse_strict_vnd_input(raw, field_label="VND", allow_blank=allow_zero, allow_zero=allow_zero)
+                    self.assertIsNone(value)
+                    self.assertTrue(error)
+                    self.assertLess(len(error), 300)
+            for raw, expected in (("1", 1), ("0001", 1), (str(MAX_MONETARY_VND), MAX_MONETARY_VND)):
+                self.assertEqual(parse_strict_vnd_input(raw, field_label="VND", allow_blank=allow_zero, allow_zero=allow_zero), (expected, None))
+        for raw in ("0", "00", " 0 "):
+            self.assertEqual(parse_strict_vnd_input(raw, field_label="VND", allow_blank=True, allow_zero=True), (0, None))
+        self.assertEqual(parse_strict_vnd_input("", field_label="VND", allow_blank=True, allow_zero=True), (None, None))
+
+
 if __name__ == "__main__":
     unittest.main()

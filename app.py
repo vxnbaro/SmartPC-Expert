@@ -6,7 +6,7 @@ from typing import Any
 
 import streamlit as st
 
-from smartpc.explanation import format_vnd, summarize_trace
+from smartpc.explanation import build_data_disclaimer, format_vnd, summarize_trace
 from smartpc.knowledge import load_knowledge
 from smartpc.models import (
     ConsultationResult,
@@ -17,7 +17,7 @@ from smartpc.models import (
     Recommendation,
     UserRequirements,
 )
-from smartpc.service import consult
+from smartpc.service import consult, parse_strict_vnd_input, validate_user_input
 
 DEFAULT_KB_PATH = Path(__file__).resolve().parent / "data" / "knowledge_base.json"
 
@@ -62,6 +62,10 @@ def _resolve_kb_path() -> Path:
     if override:
         return Path(override)
     return DEFAULT_KB_PATH
+
+
+def _request_consultation() -> None:
+    st.session_state["consultation_requested"] = True
 
 
 def _render_laptop_card(rec: Recommendation) -> None:
@@ -312,10 +316,25 @@ def main() -> None:
     try:
         kb: KnowledgeBase = load_knowledge(kb_path)
     except KnowledgeValidationError as exc:
+        st.session_state["last_result"] = None
+        st.session_state["last_snapshot"] = None
+        st.session_state["last_knowledge"] = None
+        st.session_state["consultation_requested"] = False
         st.error("Lỗi nạp hoặc xác thực cơ sở tri thức JSON. Không thể đưa ra đề xuất an toàn.")
         for err in exc.errors:
             st.error(err)
         return
+
+    st.html(
+        "<style>"
+        "section[data-testid='stMain']:has(.st-key-budget_vnd input:focus) .st-key-consultation_results,"
+        "section[data-testid='stMain']:has(.st-key-peripheral_budget_vnd input:focus) .st-key-consultation_results"
+        "{display:none !important}"
+        ".st-key-consultation_results [data-testid='stMetricValue'],"
+        ".st-key-consultation_results [data-testid='stMetricValue'] *"
+        "{white-space:normal !important;overflow-wrap:anywhere;min-width:0;text-overflow:clip}"
+        "</style>"
+    )
 
     st.warning(
         "Lưu ý dữ liệu học thuật: Danh mục sản phẩm và giá trong ứng dụng là dữ liệu tổng hợp minh họa "
@@ -324,14 +343,14 @@ def main() -> None:
     )
 
     st.subheader("Nhập nhu cầu tư vấn")
+    st.caption("Kết quả tạm ẩn khi chỉnh ô tiền. Nhấn Enter hoặc rời ô để áp dụng, rồi nhấn Tư vấn cấu hình.")
     col_left, col_right = st.columns(2)
 
     with col_left:
-        budget_vnd = st.number_input(
+        budget_raw = st.text_input(
             "Ngân sách tối đa (VND)",
-            value=15000000,
-            step=500000,
-            format="%d",
+            value="15000000",
+            placeholder="Nhập số nguyên dương, ví dụ: 15000000",
             key="budget_vnd",
         )
         purposes = st.multiselect(
@@ -381,46 +400,100 @@ def main() -> None:
             key="has_peripherals",
         )
 
-    peripheral_budget_vnd: int | None = None
+    peripheral_raw: str | None = None
     if not has_peripherals and device_preference != "laptop":
-        raw_reserve = st.number_input(
+        peripheral_raw = st.text_input(
             "Ngân sách dự phòng ngoại vi cho PC (VND)",
-            value=None,
-            step=100000,
-            format="%d",
+            value="",
             placeholder="Nhập số nguyên >= 0 (0 nếu xác nhận không phát sinh chi phí)",
             key="peripheral_budget_vnd",
         )
-        peripheral_budget_vnd = int(raw_reserve) if raw_reserve is not None else None
 
     current_snapshot: tuple[Any, ...] = (
-        budget_vnd,
+        budget_raw,
         tuple(purposes),
         device_preference,
         mobility,
         workload,
         upgrade_priority,
         has_peripherals,
-        peripheral_budget_vnd,
+        peripheral_raw,
     )
 
-    submitted = st.button("Tư vấn cấu hình", type="primary", key="submit_btn")
-    if submitted:
-        req = UserRequirements(
-            budget_vnd=int(budget_vnd) if isinstance(budget_vnd, int) and not isinstance(budget_vnd, bool) else budget_vnd,
-            purposes=list(purposes),
-            device_preference=device_preference,
-            mobility=mobility,
-            workload=workload,
-            upgrade_priority=upgrade_priority,
-            has_peripherals=has_peripherals,
-            peripheral_budget_vnd=peripheral_budget_vnd,
+    with st.form("consultation_submit", border=False):
+        st.form_submit_button("Tư vấn cấu hình", type="primary", on_click=_request_consultation)
+    if st.session_state.get("consultation_requested", False):
+        budget_val, budget_err = parse_strict_vnd_input(
+            budget_raw,
+            field_label="Ngân sách tối đa",
+            allow_blank=False,
+            allow_zero=False,
         )
+        peripheral_val: int | None = None
+        peripheral_err: str | None = None
+        if peripheral_raw is not None:
+            peripheral_val, peripheral_err = parse_strict_vnd_input(
+                peripheral_raw,
+                field_label="Ngân sách dự phòng ngoại vi",
+                allow_blank=True,
+                allow_zero=True,
+            )
+
+        if budget_err is not None or peripheral_err is not None:
+            combined_errors: list[str] = []
+            if budget_err is not None:
+                combined_errors.append(budget_err)
+            if peripheral_err is not None:
+                combined_errors.append(peripheral_err)
+            probe_req = UserRequirements(
+                budget_vnd=budget_val if budget_val is not None else 1,
+                purposes=list(purposes),
+                device_preference=device_preference,
+                mobility=mobility,
+                workload=workload,
+                upgrade_priority=upgrade_priority,
+                has_peripherals=has_peripherals,
+                peripheral_budget_vnd=None,
+            )
+            _, extra_errors = validate_user_input(probe_req, kb.schema)
+            combined_errors.extend(extra_errors)
+            result = ConsultationResult(
+                ok=False,
+                errors=tuple(combined_errors),
+                input_facts={},
+                derived=None,
+                inference_trace=(),
+                device_results=(),
+                data_disclaimer=build_data_disclaimer(kb),
+                effective_peripheral_reserve_vnd=0,
+            )
+        else:
+            req = UserRequirements(
+                budget_vnd=budget_val,
+                purposes=list(purposes),
+                device_preference=device_preference,
+                mobility=mobility,
+                workload=workload,
+                upgrade_priority=upgrade_priority,
+                has_peripherals=has_peripherals,
+                peripheral_budget_vnd=peripheral_val,
+            )
+            result = consult(req, kb)
+
         st.session_state["last_snapshot"] = current_snapshot
-        st.session_state["last_result"] = consult(req, kb)
+        st.session_state["last_result"] = result
+        st.session_state["last_knowledge"] = kb
+        st.session_state["consultation_requested"] = False
 
     last_result: ConsultationResult | None = st.session_state.get("last_result")
     last_snapshot = st.session_state.get("last_snapshot")
+
+    if last_result is not None and st.session_state.get("last_knowledge") != kb:
+        st.session_state["last_result"] = None
+        st.session_state["last_snapshot"] = None
+        st.session_state["last_knowledge"] = None
+        st.info("Cơ sở tri thức đã thay đổi. Nhấn 'Tư vấn cấu hình' để cập nhật kết quả mới.")
+        return
 
     if last_result is not None and last_snapshot != current_snapshot:
         st.session_state["last_result"] = None
@@ -428,7 +501,12 @@ def main() -> None:
         return
 
     if last_result is not None:
-        _render_result(last_result)
+        if last_result.ok:
+            with st.container(key="consultation_results"):
+                st.caption(f"Kết quả lần tư vấn đã gửi — ngân sách {format_vnd(last_result.input_facts['budget_vnd'])}.")
+                _render_result(last_result)
+        else:
+            _render_result(last_result)
 
 
 if __name__ == "__main__":

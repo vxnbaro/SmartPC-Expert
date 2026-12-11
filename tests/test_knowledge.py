@@ -49,6 +49,17 @@ class TestKnowledgeBase(unittest.TestCase):
         with self.assertRaises(KnowledgeValidationError):
             load_knowledge("data/does_not_exist_kb.json")
 
+    def test_corrupt_encoding_and_unrepresentable_json_raise_controlled_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.json"
+            for payload in (b"\xff\xfe\xfa", b'{"bad":' + b"9" * 4400 + b"}", b"[" * 10000 + b"0" + b"]" * 10000):
+                with self.subTest(length=len(payload)):
+                    path.write_bytes(payload)
+                    with self.assertRaises(KnowledgeValidationError):
+                        load_knowledge(path)
+            path.write_bytes(DATA_KB_PATH.read_bytes())
+            self.assertEqual(len(load_knowledge(path).rules), 35)
+
     def test_reject_non_object_root(self) -> None:
         with self.assertRaises(KnowledgeValidationError):
             validate_knowledge([])

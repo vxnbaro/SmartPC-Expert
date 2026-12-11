@@ -19,11 +19,11 @@ Mở http://127.0.0.1:8501 hoặc địa chỉ cục bộ mà Streamlit thông b
 
 ## Quy trình tư vấn
 
-1. Nhập ngân sách nguyên dương (VND).
+1. Nhập ngân sách nguyên dương (VND) bằng chữ số ASCII 0–9, tối đa 16 chữ số và không vượt 9.007.199.254.740.991 VND. Không dùng dấu phân cách, dấu âm/dương, số thập phân hoặc ký pháp khoa học.
 2. Chọn một hoặc nhiều mục đích: học tập/văn phòng, lập trình, eSports, AAA, đồ họa 2D hoặc dựng phim/3D.
 3. Chọn Laptop, PC hoặc Tự động; chọn mức di chuyển, mức tải và ưu tiên nâng cấp.
 4. Khai báo đã có ngoại vi chưa. Khi PC được xem xét mà chưa có ngoại vi, nhập số tiền dự phòng từ 0 đến tổng ngân sách; 0 là xác nhận không phát sinh chi phí.
-5. Nhấn **Tư vấn cấu hình**. Đọc yêu cầu tối thiểu, tối đa ba phương án mỗi loại máy, chi phí, ngân sách còn lại và bảng so sánh.
+5. Nhấn **Tư vấn cấu hình**. Đọc yêu cầu tối thiểu, tối đa ba phương án mỗi loại máy, chi phí, ngân sách còn lại và bảng so sánh. Kết quả tạm ẩn khi đang chỉnh ô tiền; kết quả hiện rõ ngân sách của lần tư vấn đã gửi.
 6. Mở phần vết suy diễn để giải thích luật đã kích hoạt; với PC, xem các kiểm tra tương thích. Thay đổi đầu vào và nhấn tư vấn lại.
 
 Ứng dụng có thể không tìm được phương án. Không tự hạ yêu cầu hoặc vượt ngân sách. Không dùng dữ liệu demo để quyết định mua máy thật.
@@ -42,10 +42,20 @@ Mở http://127.0.0.1:8501 hoặc địa chỉ cục bộ mà Streamlit thông b
 
 Tệp runtime là [knowledge_base.json](../data/knowledge_base.json). Tệp [bản bàn giao gốc](../handoff/knowledge_base.json) là baseline đối chiếu, không phải runtime thứ hai. Sao lưu trước khi sửa. Giữ ID duy nhất, kiểu dữ liệu, miền giá trị, luật bắt buộc và bất biến suy diễn; không trộn bản ghi REF vào demo_catalog. Validator kiểm tra cấu trúc và ngữ nghĩa mô hình; người bảo trì vẫn chịu trách nhiệm xác minh chất lượng tri thức mới. Khởi chạy lại sau khi sửa dữ liệu và kiểm thử trước khi sử dụng.
 
+Tệp phải là JSON UTF-8 hợp lệ. Khi ứng dụng nạp lại mà tri thức đổi hoặc lỗi, kết quả tư vấn cũ bị vô hiệu hóa. Sau khi sửa tệp, tải lại ứng dụng và tư vấn lại.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -c "from smartpc.knowledge import load_knowledge; k=load_knowledge('data/knowledge_base.json'); print(len(k.rules))"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+Kiểm thử trình duyệt tùy chọn (chỉ khi Python hệ thống đã có Playwright và Google Chrome):
+
+```powershell
+python tests/browser_exploratory.py
+```
+
+Script sử dụng server cục bộ riêng và bản sao tri thức tạm; kết quả lưu tại `.harness/state/browser-audit-results.json`. Không cần bổ sung Playwright vào dependencies chạy sản phẩm.
 
 ## Xử lý sự cố
 
