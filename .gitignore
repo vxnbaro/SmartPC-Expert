@@ -6,6 +6,7 @@
 .beads.gate.lock
 
 # Python caches
+.venv/
 __pycache__/
 *.py[cod]
 *.pyo

@@ -1,0 +1,1835 @@
+{
+  "project": "SmartPC Expert",
+  "version": "P06-v1.0-draft",
+  "status": "educational_knowledge_pack_pending_approval",
+  "language": "vi",
+  "data_policy": {
+    "demo": "All DEMO records, prices, performance tiers and physical properties are fictional, internally consistent teaching fixtures only. No market price or actual SKU claim.",
+    "reference": "REF records are source observations, not eligible for recommendation until mandatory fields and actual compatibility are verified. No mixing demo and real catalogs.",
+    "production": "Only validated real records; verify exact SKU, dated price, BIOS, compatibility and performance tier. No external market calls at runtime."
+  },
+  "schema": {
+    "price": "positive integer VND; peripheral reserve non-negative, required when applicable and cannot exceed total budget",
+    "storage": "nominal decimal GB: 1 TB = 1000 GB",
+    "tier": "1 basic, 2 mainstream, 3 performance; 0 unavailable; demo tiers are educational assumptions, actual tiers require benchmark mapping separated by mobile/desktop",
+    "facts": {
+      "budget_vnd": "positive int",
+      "purposes": [
+        "office",
+        "programming",
+        "esports",
+        "aaa_gaming",
+        "design_2d",
+        "video_3d"
+      ],
+      "device_preference": [
+        "laptop",
+        "desktop",
+        "auto"
+      ],
+      "mobility": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "workload": [
+        "light",
+        "medium",
+        "heavy"
+      ],
+      "upgrade_priority": "bool",
+      "has_peripherals": "bool",
+      "peripheral_budget_vnd": "non-negative int"
+    },
+    "phase_order": [
+      "validate_input",
+      "device_selection",
+      "device_fallback",
+      "specification",
+      "budget_preparation",
+      "candidate_search",
+      "compatibility",
+      "recommendation"
+    ],
+    "default_derived_facts": {
+      "recommended_device_types": [],
+      "min_cpu_tier": 1,
+      "min_gpu_tier": 1,
+      "min_ram_gb": 0,
+      "min_ssd_gb": 0,
+      "min_vram_gb": 0,
+      "requires_dedicated_gpu": false,
+      "reserve_peripheral_budget": false
+    },
+    "rule_contract": "Conditions AND; only allowlisted operators; conclusions finite MAX/OR/UNION. value_from TYPE01 copies validated preference. Fallback evaluated after device selection. Unknown mandatory compatibility => not_verified; never recommend. Predicate IDs are fixed validators, not dynamic expressions. Available PC budget = budget minus user reserve when applicable. Comparison uses integer prices, then deterministic tie-break. Maximum 3 results per device.",
+    "psu_demo_formula": "max(ceil(1.25*(cpu_max_power_w + gpu_max_power_w + 80)), gpu_min_psu_w); illustrative reserve, not manufacturer-certified PSU sizing; connector counts required",
+    "cpu_cooler": "Only CPU offers with confirmed included compatible cooler; cooler cost included in CPU item price.",
+    "ranking": "Ascending integer total price; for equal prices, descending number of active numeric requirements strictly exceeded (CPU tier, GPU tier, RAM, SSD, and VRAM only if VRAM threshold > 0), then ascending product ID or tuple of component IDs. No requirement may be violated.",
+    "peripheral_budget": "If desktop is selected or considered and has_peripherals is false, require explicit nonnegative reserve not greater than budget; reserve 0 means user explicitly reports no extra cost. Report no feasible PC if remaining budget cannot cover all mandatory parts.",
+    "fixture_tie_break": "The offline fixture enumeration reports minimum-price candidates, with ID tie-break; application ranking with secondary fit score remains to be tested."
+  },
+  "rules": [
+    {
+      "id": "TYPE01",
+      "stage": "device_selection",
+      "priority": 90,
+      "conditions": [
+        {
+          "fact": "device_preference",
+          "operator": "ne",
+          "value": "auto"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "recommended_device_types",
+          "value_from": "device_preference",
+          "merge": "union"
+        }
+      ],
+      "explanation": "Tôn trọng loại máy người dùng đã chọn.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "TYPE02",
+      "stage": "device_selection",
+      "priority": 70,
+      "conditions": [
+        {
+          "fact": "device_preference",
+          "operator": "eq",
+          "value": "auto"
+        },
+        {
+          "fact": "mobility",
+          "operator": "eq",
+          "value": "high"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "recommended_device_types",
+          "value": [
+            "laptop"
+          ],
+          "merge": "union"
+        }
+      ],
+      "explanation": "Thường xuyên di chuyển: ưu tiên laptop.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "TYPE03",
+      "stage": "device_selection",
+      "priority": 70,
+      "conditions": [
+        {
+          "fact": "device_preference",
+          "operator": "eq",
+          "value": "auto"
+        },
+        {
+          "fact": "mobility",
+          "operator": "eq",
+          "value": "low"
+        },
+        {
+          "fact": "upgrade_priority",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "recommended_device_types",
+          "value": [
+            "desktop"
+          ],
+          "merge": "union"
+        }
+      ],
+      "explanation": "Ít di chuyển và ưu tiên nâng cấp: ưu tiên PC.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "TYPE04",
+      "stage": "device_fallback",
+      "priority": 10,
+      "conditions": [
+        {
+          "fact": "device_preference",
+          "operator": "eq",
+          "value": "auto"
+        },
+        {
+          "fact": "recommended_device_types",
+          "operator": "eq",
+          "value": []
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "recommended_device_types",
+          "value": [
+            "laptop",
+            "desktop"
+          ],
+          "merge": "union"
+        }
+      ],
+      "explanation": "Không có ưu tiên rõ: xem xét cả hai loại máy.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "TYPE05",
+      "stage": "budget_preparation",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "recommended_device_types",
+          "operator": "contains",
+          "value": "desktop"
+        },
+        {
+          "fact": "has_peripherals",
+          "operator": "eq",
+          "value": false
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "reserve_peripheral_budget",
+          "value": true,
+          "merge": "or"
+        }
+      ],
+      "explanation": "Cần dự trù chi phí ngoại vi cho PC.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC01",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "office"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 1,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 1,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 8,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ssd_gb",
+          "value": 256,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Học tập và văn phòng: cấu hình cơ bản.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC02",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "programming"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 2,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 1,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 16,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ssd_gb",
+          "value": 512,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Lập trình phổ thông: tối thiểu RAM 16 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC03",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "programming"
+        },
+        {
+          "fact": "workload",
+          "operator": "eq",
+          "value": "heavy"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_ram_gb",
+          "value": 32,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Lập trình tải nặng: RAM mục tiêu 32 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC04",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "aaa_gaming"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 3,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 3,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 16,
+          "merge": "max"
+        },
+        {
+          "fact": "requires_dedicated_gpu",
+          "value": true,
+          "merge": "or"
+        }
+      ],
+      "explanation": "Gaming AAA: CPU và GPU tier 3, GPU rời.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC05",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "aaa_gaming"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_ssd_gb",
+          "value": 1000,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Gaming AAA: dung lượng lưu trữ mục tiêu 1 TB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC06",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "design_2d"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 2,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 1,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 16,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ssd_gb",
+          "value": 512,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Đồ họa 2D: cấu hình phổ thông, RAM 16 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC07",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "video_3d"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 3,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 3,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 32,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ssd_gb",
+          "value": 1000,
+          "merge": "max"
+        },
+        {
+          "fact": "requires_dedicated_gpu",
+          "value": true,
+          "merge": "or"
+        }
+      ],
+      "explanation": "Dựng phim 4K/3D: CPU và GPU tier 3, RAM 32 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC08",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "video_3d"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_vram_gb",
+          "value": 8,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Dựng phim 4K/3D: VRAM mục tiêu từ 8 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC09",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "workload",
+          "operator": "eq",
+          "value": "heavy"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_ram_gb",
+          "value": 32,
+          "merge": "max"
+        }
+      ],
+      "explanation": "Tác vụ nặng: RAM mục tiêu 32 GB.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "SPEC10",
+      "stage": "specification",
+      "priority": 50,
+      "conditions": [
+        {
+          "fact": "purposes",
+          "operator": "contains",
+          "value": "esports"
+        }
+      ],
+      "conclusions": [
+        {
+          "fact": "min_cpu_tier",
+          "value": 2,
+          "merge": "max"
+        },
+        {
+          "fact": "min_gpu_tier",
+          "value": 2,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ram_gb",
+          "value": 16,
+          "merge": "max"
+        },
+        {
+          "fact": "min_ssd_gb",
+          "value": 512,
+          "merge": "max"
+        }
+      ],
+      "explanation": "eSports: CPU và GPU tier 2 trở lên.",
+      "source": "P02/P04/P05; educational heuristic"
+    },
+    {
+      "id": "COMP01",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "cpu_board_socket",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "CPU và mainboard cùng socket.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP02",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "cpu_board_support_bios",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Cặp CPU-mainboard được xác nhận hỗ trợ; BIOS đáp ứng yêu cầu.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP03",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "ram_board_standard_form",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Chuẩn DDR và dạng RAM phù hợp mainboard.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP04",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "ram_slot_count",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Số thanh RAM không vượt số khe.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP05",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "ram_capacity_limit",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Dung lượng RAM không vượt giới hạn.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP06",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "gpu_pcie_slot",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "GPU rời có khe PCIe phù hợp.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP07",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "psu_power",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Nguồn đáp ứng ngưỡng công suất đã khai báo.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP08",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "psu_connectors",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Nguồn có đủ đầu cấp điện cho mainboard, CPU, GPU và ổ lưu trữ.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP09",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "case_board_form",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Case hỗ trợ form factor mainboard.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP10",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "case_gpu_clearance",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "GPU vừa chiều dài và số khe trong case.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP11",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "board_ssd_support",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Mainboard hỗ trợ giao thức và dạng SSD.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP12",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "graphics_display",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Có GPU rời xuất hình hoặc iGPU và cổng xuất hình phù hợp.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP13",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "case_psu_form",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Nguồn phù hợp chuẩn và kích thước case.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "COMP14",
+      "stage": "compatibility",
+      "priority": 100,
+      "predicate": "cooler_compatibility",
+      "on_false": "reject",
+      "on_unknown": "not_verified",
+      "explanation": "Tản nhiệt đi kèm đúng socket, đủ khả năng và vừa case.",
+      "source": "P02/P04; component manufacturer specifications required for real catalog"
+    },
+    {
+      "id": "BUD01",
+      "stage": "recommendation",
+      "priority": 100,
+      "predicate": "total_within_budget",
+      "action": "reject",
+      "explanation": "Tổng chi phí, gồm ngoại vi và tản nhiệt nếu cần, không vượt ngân sách.",
+      "source": "P01/P04/P05; approved scope"
+    },
+    {
+      "id": "BUD02",
+      "stage": "recommendation",
+      "priority": 100,
+      "predicate": "approved_psu_and_requirements",
+      "action": "reject",
+      "explanation": "Nguồn phải được xác minh và đạt COMP07/08; không hạ ngưỡng an toàn.",
+      "source": "P01/P04/P05; approved scope"
+    },
+    {
+      "id": "BUD03",
+      "stage": "recommendation",
+      "priority": 50,
+      "predicate": "avoid_unneeded_discrete_gpu",
+      "action": "prune",
+      "explanation": "Nếu iGPU của CPU đang chọn đã đủ yêu cầu và không bắt buộc GPU rời, không thêm GPU rời không cần thiết.",
+      "source": "P01/P04/P05; approved scope"
+    },
+    {
+      "id": "BUD04",
+      "stage": "recommendation",
+      "priority": 50,
+      "predicate": "rank_adequate_by_cost",
+      "action": "rank",
+      "explanation": "Xếp hạng theo tổng giá tăng dần, sau đó điểm phù hợp giảm dần và ID ổn định.",
+      "source": "P01/P04/P05; approved scope"
+    },
+    {
+      "id": "BUD05",
+      "stage": "recommendation",
+      "priority": 100,
+      "predicate": "compatibility_before_ranking",
+      "action": "reject",
+      "explanation": "Chỉ xếp hạng phương án đạt tất cả ràng buộc bắt buộc.",
+      "source": "P01/P04/P05; approved scope"
+    },
+    {
+      "id": "BUD06",
+      "stage": "recommendation",
+      "priority": 50,
+      "predicate": "no_result",
+      "action": "report",
+      "explanation": "Nếu không tìm thấy phương án, thông báo rõ; không tự nới ràng buộc.",
+      "source": "P01/P04/P05; approved scope"
+    }
+  ],
+  "demo_catalog": {
+    "laptops": [
+      {
+        "id": "DEMO-L01",
+        "name": "Demo L01",
+        "price_vnd": 7500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 1,
+        "gpu_tier": 1,
+        "ram_gb": 8,
+        "ssd_gb": 256,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      },
+      {
+        "id": "DEMO-L02",
+        "name": "Demo L02",
+        "price_vnd": 8500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 1,
+        "gpu_tier": 1,
+        "ram_gb": 8,
+        "ssd_gb": 512,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      },
+      {
+        "id": "DEMO-L03",
+        "name": "Demo L03",
+        "price_vnd": 10500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 1,
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      },
+      {
+        "id": "DEMO-L04",
+        "name": "Demo L04",
+        "price_vnd": 11500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 2,
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      },
+      {
+        "id": "DEMO-L05",
+        "name": "Demo L05",
+        "price_vnd": 13500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 2,
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "dedicated_gpu": true,
+        "vram_gb": 4
+      },
+      {
+        "id": "DEMO-L06",
+        "name": "Demo L06",
+        "price_vnd": 14500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 2,
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "dedicated_gpu": true,
+        "vram_gb": 4
+      },
+      {
+        "id": "DEMO-L07",
+        "name": "Demo L07",
+        "price_vnd": 18500000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 3,
+        "gpu_tier": 3,
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "dedicated_gpu": true,
+        "vram_gb": 6
+      },
+      {
+        "id": "DEMO-L08",
+        "name": "Demo L08",
+        "price_vnd": 19900000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 3,
+        "gpu_tier": 3,
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "dedicated_gpu": true,
+        "vram_gb": 8
+      },
+      {
+        "id": "DEMO-L09",
+        "name": "Demo L09",
+        "price_vnd": 22900000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 3,
+        "gpu_tier": 3,
+        "ram_gb": 32,
+        "ssd_gb": 1000,
+        "dedicated_gpu": true,
+        "vram_gb": 8
+      },
+      {
+        "id": "DEMO-L10",
+        "name": "Demo L10",
+        "price_vnd": 24900000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 3,
+        "gpu_tier": 3,
+        "ram_gb": 32,
+        "ssd_gb": 1000,
+        "dedicated_gpu": true,
+        "vram_gb": 12
+      },
+      {
+        "id": "DEMO-L11",
+        "name": "Demo L11",
+        "price_vnd": 16000000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 1,
+        "ram_gb": 32,
+        "ssd_gb": 1000,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      },
+      {
+        "id": "DEMO-L12",
+        "name": "Demo L12",
+        "price_vnd": 12000000,
+        "data_status": "synthetic_demo",
+        "cpu_tier": 2,
+        "gpu_tier": 1,
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "dedicated_gpu": false,
+        "vram_gb": 0
+      }
+    ],
+    "cpus": [
+      {
+        "id": "DEMO-C01",
+        "name": "Demo C01",
+        "price_vnd": 1400000,
+        "data_status": "synthetic_demo",
+        "socket": "AM4",
+        "cpu_tier": 1,
+        "igpu_tier": 1,
+        "max_power_w": 65,
+        "cooler_included": true,
+        "cooler_socket": "AM4",
+        "cooler_height_mm": 55,
+        "cooler_capacity_w": 90
+      },
+      {
+        "id": "DEMO-C02",
+        "name": "Demo C02",
+        "price_vnd": 2200000,
+        "data_status": "synthetic_demo",
+        "socket": "AM4",
+        "cpu_tier": 2,
+        "igpu_tier": 2,
+        "max_power_w": 88,
+        "cooler_included": true,
+        "cooler_socket": "AM4",
+        "cooler_height_mm": 60,
+        "cooler_capacity_w": 100
+      },
+      {
+        "id": "DEMO-C03",
+        "name": "Demo C03",
+        "price_vnd": 3900000,
+        "data_status": "synthetic_demo",
+        "socket": "AM5",
+        "cpu_tier": 3,
+        "igpu_tier": 1,
+        "max_power_w": 110,
+        "cooler_included": true,
+        "cooler_socket": "AM5",
+        "cooler_height_mm": 95,
+        "cooler_capacity_w": 130
+      },
+      {
+        "id": "DEMO-C04",
+        "name": "Demo C04",
+        "price_vnd": 2800000,
+        "data_status": "synthetic_demo",
+        "socket": "AM5",
+        "cpu_tier": 2,
+        "igpu_tier": 0,
+        "max_power_w": 88,
+        "cooler_included": true,
+        "cooler_socket": "AM5",
+        "cooler_height_mm": 75,
+        "cooler_capacity_w": 100
+      }
+    ],
+    "gpus": [
+      {
+        "id": "DEMO-G01",
+        "name": "Demo G01",
+        "price_vnd": 2800000,
+        "data_status": "synthetic_demo",
+        "gpu_tier": 2,
+        "vram_gb": 4,
+        "max_power_w": 100,
+        "min_psu_w": 450,
+        "length_mm": 190,
+        "slot_width": 2,
+        "connectors": {
+          "pcie8": 1
+        },
+        "display_output": true
+      },
+      {
+        "id": "DEMO-G02",
+        "name": "Demo G02",
+        "price_vnd": 5800000,
+        "data_status": "synthetic_demo",
+        "gpu_tier": 3,
+        "vram_gb": 8,
+        "max_power_w": 170,
+        "min_psu_w": 550,
+        "length_mm": 270,
+        "slot_width": 2,
+        "connectors": {
+          "pcie8": 1
+        },
+        "display_output": true
+      },
+      {
+        "id": "DEMO-G03",
+        "name": "Demo G03",
+        "price_vnd": 7900000,
+        "data_status": "synthetic_demo",
+        "gpu_tier": 3,
+        "vram_gb": 12,
+        "max_power_w": 220,
+        "min_psu_w": 650,
+        "length_mm": 315,
+        "slot_width": 3,
+        "connectors": {
+          "pcie8": 2
+        },
+        "display_output": true
+      }
+    ],
+    "motherboards": [
+      {
+        "id": "DEMO-M01",
+        "name": "Demo M01",
+        "price_vnd": 1200000,
+        "data_status": "synthetic_demo",
+        "socket": "AM4",
+        "ram_standard": "DDR4",
+        "ram_form": "UDIMM",
+        "form_factor": "mATX",
+        "ram_slots": 2,
+        "max_ram_gb": 64,
+        "cpu_support": [
+          {
+            "cpu_id": "DEMO-C01",
+            "bios_verified": true
+          },
+          {
+            "cpu_id": "DEMO-C02",
+            "bios_verified": true
+          }
+        ],
+        "pcie_x16": true,
+        "display_output": true,
+        "storage_support": [
+          "NVMe:M2-2280",
+          "SATA:2.5"
+        ],
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1
+        }
+      },
+      {
+        "id": "DEMO-M02",
+        "name": "Demo M02",
+        "price_vnd": 1700000,
+        "data_status": "synthetic_demo",
+        "socket": "AM4",
+        "ram_standard": "DDR4",
+        "ram_form": "UDIMM",
+        "form_factor": "ATX",
+        "ram_slots": 4,
+        "max_ram_gb": 128,
+        "cpu_support": [
+          {
+            "cpu_id": "DEMO-C01",
+            "bios_verified": true
+          },
+          {
+            "cpu_id": "DEMO-C02",
+            "bios_verified": true
+          }
+        ],
+        "pcie_x16": true,
+        "display_output": true,
+        "storage_support": [
+          "NVMe:M2-2280",
+          "SATA:2.5"
+        ],
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1
+        }
+      },
+      {
+        "id": "DEMO-M03",
+        "name": "Demo M03",
+        "price_vnd": 2200000,
+        "data_status": "synthetic_demo",
+        "socket": "AM5",
+        "ram_standard": "DDR5",
+        "ram_form": "UDIMM",
+        "form_factor": "mATX",
+        "ram_slots": 2,
+        "max_ram_gb": 96,
+        "cpu_support": [
+          {
+            "cpu_id": "DEMO-C03",
+            "bios_verified": true
+          },
+          {
+            "cpu_id": "DEMO-C04",
+            "bios_verified": true
+          }
+        ],
+        "pcie_x16": true,
+        "display_output": true,
+        "storage_support": [
+          "NVMe:M2-2280",
+          "SATA:2.5"
+        ],
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1
+        }
+      },
+      {
+        "id": "DEMO-M04",
+        "name": "Demo M04",
+        "price_vnd": 3000000,
+        "data_status": "synthetic_demo",
+        "socket": "AM5",
+        "ram_standard": "DDR5",
+        "ram_form": "UDIMM",
+        "form_factor": "ATX",
+        "ram_slots": 4,
+        "max_ram_gb": 192,
+        "cpu_support": [
+          {
+            "cpu_id": "DEMO-C03",
+            "bios_verified": true
+          },
+          {
+            "cpu_id": "DEMO-C04",
+            "bios_verified": true
+          }
+        ],
+        "pcie_x16": true,
+        "display_output": true,
+        "storage_support": [
+          "NVMe:M2-2280",
+          "SATA:2.5"
+        ],
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1
+        }
+      }
+    ],
+    "ram": [
+      {
+        "id": "DEMO-R01",
+        "name": "Demo R01",
+        "price_vnd": 400000,
+        "data_status": "synthetic_demo",
+        "standard": "DDR4",
+        "form": "UDIMM",
+        "capacity_gb": 8,
+        "modules": 1
+      },
+      {
+        "id": "DEMO-R02",
+        "name": "Demo R02",
+        "price_vnd": 750000,
+        "data_status": "synthetic_demo",
+        "standard": "DDR4",
+        "form": "UDIMM",
+        "capacity_gb": 16,
+        "modules": 2
+      },
+      {
+        "id": "DEMO-R03",
+        "name": "Demo R03",
+        "price_vnd": 1400000,
+        "data_status": "synthetic_demo",
+        "standard": "DDR4",
+        "form": "UDIMM",
+        "capacity_gb": 32,
+        "modules": 2
+      },
+      {
+        "id": "DEMO-R04",
+        "name": "Demo R04",
+        "price_vnd": 1100000,
+        "data_status": "synthetic_demo",
+        "standard": "DDR5",
+        "form": "UDIMM",
+        "capacity_gb": 16,
+        "modules": 2
+      },
+      {
+        "id": "DEMO-R05",
+        "name": "Demo R05",
+        "price_vnd": 2000000,
+        "data_status": "synthetic_demo",
+        "standard": "DDR5",
+        "form": "UDIMM",
+        "capacity_gb": 32,
+        "modules": 2
+      }
+    ],
+    "ssds": [
+      {
+        "id": "DEMO-S01",
+        "name": "Demo S01",
+        "price_vnd": 450000,
+        "data_status": "synthetic_demo",
+        "capacity_gb": 256,
+        "interface": "NVMe",
+        "form": "M2-2280",
+        "connectors": {}
+      },
+      {
+        "id": "DEMO-S02",
+        "name": "Demo S02",
+        "price_vnd": 700000,
+        "data_status": "synthetic_demo",
+        "capacity_gb": 512,
+        "interface": "NVMe",
+        "form": "M2-2280",
+        "connectors": {}
+      },
+      {
+        "id": "DEMO-S03",
+        "name": "Demo S03",
+        "price_vnd": 1200000,
+        "data_status": "synthetic_demo",
+        "capacity_gb": 1000,
+        "interface": "NVMe",
+        "form": "M2-2280",
+        "connectors": {}
+      },
+      {
+        "id": "DEMO-S04",
+        "name": "Demo S04",
+        "price_vnd": 650000,
+        "data_status": "synthetic_demo",
+        "capacity_gb": 512,
+        "interface": "SATA",
+        "form": "2.5",
+        "connectors": {
+          "sata_power": 1
+        }
+      }
+    ],
+    "psus": [
+      {
+        "id": "DEMO-P01",
+        "name": "Demo P01",
+        "price_vnd": 700000,
+        "data_status": "synthetic_demo",
+        "power_w": 450,
+        "form_factor": "ATX",
+        "length_mm": 140,
+        "approved_for_demo": true,
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1,
+          "pcie8": 1,
+          "sata_power": 2
+        }
+      },
+      {
+        "id": "DEMO-P02",
+        "name": "Demo P02",
+        "price_vnd": 1150000,
+        "data_status": "synthetic_demo",
+        "power_w": 650,
+        "form_factor": "ATX",
+        "length_mm": 140,
+        "approved_for_demo": true,
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1,
+          "pcie8": 2,
+          "sata_power": 4
+        }
+      },
+      {
+        "id": "DEMO-P03",
+        "name": "Demo P03",
+        "price_vnd": 1550000,
+        "data_status": "synthetic_demo",
+        "power_w": 750,
+        "form_factor": "ATX",
+        "length_mm": 160,
+        "approved_for_demo": true,
+        "connectors": {
+          "atx24": 1,
+          "eps8": 1,
+          "pcie8": 3,
+          "sata_power": 4
+        }
+      }
+    ],
+    "cases": [
+      {
+        "id": "DEMO-K01",
+        "name": "Demo K01",
+        "price_vnd": 500000,
+        "data_status": "synthetic_demo",
+        "board_forms": [
+          "mATX"
+        ],
+        "max_gpu_length_mm": 240,
+        "gpu_slots": 2,
+        "psu_forms": [
+          "ATX"
+        ],
+        "max_psu_length_mm": 150,
+        "max_cooler_height_mm": 130
+      },
+      {
+        "id": "DEMO-K02",
+        "name": "Demo K02",
+        "price_vnd": 850000,
+        "data_status": "synthetic_demo",
+        "board_forms": [
+          "mATX",
+          "ATX"
+        ],
+        "max_gpu_length_mm": 300,
+        "gpu_slots": 3,
+        "psu_forms": [
+          "ATX"
+        ],
+        "max_psu_length_mm": 160,
+        "max_cooler_height_mm": 155
+      },
+      {
+        "id": "DEMO-K03",
+        "name": "Demo K03",
+        "price_vnd": 1200000,
+        "data_status": "synthetic_demo",
+        "board_forms": [
+          "mATX",
+          "ATX"
+        ],
+        "max_gpu_length_mm": 340,
+        "gpu_slots": 4,
+        "psu_forms": [
+          "ATX"
+        ],
+        "max_psu_length_mm": 180,
+        "max_cooler_height_mm": 165
+      }
+    ]
+  },
+  "market_reference_observations": [
+    {
+      "id": "REF-L01",
+      "category": "laptop",
+      "name": "Dell 15 Pro Essential PV15250 VKVKD",
+      "observed_price_vnd": 14690000,
+      "source_url": "https://gearvn.com/collections/laptop?sort=price_asc",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 3-100U",
+        "ram_gb": 8,
+        "ssd_gb": 512,
+        "gpu_model": "Intel Graphics"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L02",
+      "category": "laptop",
+      "name": "Asus Vivobook 14 X1404V",
+      "observed_price_vnd": 15990000,
+      "source_url": "https://gearvn.com/collections/laptop?sort=price_asc",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 5-120U",
+        "ram_gb": 8,
+        "ssd_gb": 256,
+        "gpu_model": "Intel UHD"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L03",
+      "category": "laptop",
+      "name": "Acer Aspire Lite 15 AL15-53P-56QH",
+      "observed_price_vnd": 17390000,
+      "source_url": "https://gearvn.com/collections/laptop?sort=price_asc",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 5-120U",
+        "ram_gb": 8,
+        "ssd_gb": 512,
+        "gpu_model": "Intel UHD"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L04",
+      "category": "laptop",
+      "name": "Acer Aspire Lite 15 AL15-53P-56EC",
+      "observed_price_vnd": 19290000,
+      "source_url": "https://gearvn.com/collections/laptop?sort=price_asc",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 5-120U",
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "gpu_model": "Intel UHD"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L05",
+      "category": "laptop",
+      "name": "Acer Aspire Lite 15 AL15-49P-R6XX",
+      "observed_price_vnd": 17590000,
+      "source_url": "https://gearvn.com/collections/laptop?sort=price_asc",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Ryzen 5 7430U",
+        "ram_gb": 8,
+        "ssd_gb": 512,
+        "gpu_model": "AMD Radeon"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L06",
+      "category": "laptop",
+      "name": "Acer Aspire Lite 14 AL14-53M-53E8",
+      "observed_price_vnd": 21990000,
+      "source_url": "https://gearvn.com/collections/fs-laptop-van-phong",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 5-120U",
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "gpu_model": "Intel UHD"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L07",
+      "category": "laptop",
+      "name": "Dell DC15250-7982BLK H5YXJ",
+      "observed_price_vnd": 22990000,
+      "source_url": "https://gearvn.com/collections/fs-laptop-van-phong",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core i7-1355U",
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "gpu_model": "Intel UHD"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L08",
+      "category": "laptop",
+      "name": "Acer Aspire 7 A715-59G-53RH",
+      "observed_price_vnd": 29150000,
+      "source_url": "https://gearvn.com/collections/laptop-gaming-rtx-4050-series",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core 5-210H",
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "gpu_model": "RTX 4050 6GB"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L09",
+      "category": "laptop",
+      "name": "Acer Nitro ProPanel ANV15-42-R5EF",
+      "observed_price_vnd": 31990000,
+      "source_url": "https://gearvn.com/collections/laptop-gaming-rtx-4050-series",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Ryzen 5 7640HS",
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "gpu_model": "RTX 4050 6GB"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-L10",
+      "category": "laptop",
+      "name": "MSI Katana 15 B13VEK-2440VN",
+      "observed_price_vnd": 34890000,
+      "source_url": "https://gearvn.com/collections/laptop-gaming-rtx-4050-series",
+      "access_date": "2026-12-11",
+      "price_reported_date": null,
+      "attributes": {
+        "cpu_model": "Core i7-13620H",
+        "ram_gb": 16,
+        "ssd_gb": 1000,
+        "gpu_model": "RTX 4050"
+      },
+      "missing_before_recommendation": [
+        "exact SKU/configuration confirmation",
+        "cpu_tier",
+        "gpu_tier",
+        "dedicated_gpu/vram_gb confirmation",
+        "stock status not checked"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-P01",
+      "category": "cpu",
+      "name": "AMD Ryzen 5 5600GT",
+      "observed_price_vnd": 4490000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "socket": "AM4",
+        "cores": 6,
+        "threads": 12,
+        "tdp_w": 65,
+        "igpu": "Radeon Graphics"
+      },
+      "missing_before_recommendation": [
+        "exact boxed SKU/cooler included in offer",
+        "max_power_w",
+        "cpu_tier",
+        "igpu_tier"
+      ],
+      "data_status": "reference_unverified_for_recommendation",
+      "spec_source_url": "https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600gt.html"
+    },
+    {
+      "id": "REF-P02",
+      "category": "motherboard",
+      "name": "GIGABYTE A520M-K V2",
+      "observed_price_vnd": 1590000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "socket": "AM4",
+        "ram_standard": "DDR4"
+      },
+      "missing_before_recommendation": [
+        "CPU support and BIOS",
+        "all remaining board fields"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-P03",
+      "category": "ram",
+      "name": "SSTC U3200A-C22-16GB",
+      "observed_price_vnd": 2990000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "standard": "DDR4",
+        "capacity_gb": 16,
+        "modules": 1,
+        "speed_mt_s": 3200
+      },
+      "missing_before_recommendation": [
+        "form confirmation"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-P04",
+      "category": "ssd",
+      "name": "SSTC Max III 256GB NVMe Gen3",
+      "observed_price_vnd": 1590000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "capacity_gb": 256,
+        "interface": "NVMe"
+      },
+      "missing_before_recommendation": [
+        "exact form factor"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-P05",
+      "category": "psu",
+      "name": "Jetek MaxWatt 550 V2",
+      "observed_price_vnd": 690000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "power_w": 550
+      },
+      "missing_before_recommendation": [
+        "verified output/quality",
+        "connector counts",
+        "form and dimensions"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    },
+    {
+      "id": "REF-P06",
+      "category": "case",
+      "name": "Xigmatek XA-22",
+      "observed_price_vnd": 350000,
+      "source_url": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+      "access_date": "2026-12-11",
+      "price_reported_date": "2026-11-08",
+      "attributes": {
+        "form_factor": "ATX"
+      },
+      "missing_before_recommendation": [
+        "supported boards",
+        "GPU/PSU/cooler clearances"
+      ],
+      "data_status": "reference_unverified_for_recommendation"
+    }
+  ],
+  "source_urls": {
+    "laptop_office": "https://gearvn.com/collections/laptop?sort=price_asc",
+    "laptop_gaming": "https://gearvn.com/collections/laptop-gaming-rtx-4050-series",
+    "laptop_office_more": "https://gearvn.com/collections/fs-laptop-van-phong",
+    "pc_article": "https://gearvn.com/blogs/danh-gia-tu-van/build-pc-ca-man-hinh",
+    "amd_5600gt": "https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600gt.html",
+    "msi_a520": "https://www.msi.com/Motherboard/A520M-A-PRO/Specification",
+    "msi_b650": "https://www.msi.com/Motherboard/B650M-GAMING-PLUS-WIFI/Specification"
+  },
+  "verification": {
+    "scope": "Offline data/rule consistency and exhaustive enumeration on synthetic fixtures; not tests of eventual app or actual hardware",
+    "catalog_count": 38,
+    "reference_count": 16,
+    "rule_count": 35,
+    "enumerated_pc_combinations": 11520,
+    "compatible_demo_pc_combinations": 1488,
+    "profiles_with_at_least_one_eligible_candidate": 6,
+    "checks": [
+      "Unique rule and product IDs",
+      "Positive demo prices",
+      "All 6 profile requirements match rule conclusions",
+      "Multi-purpose RAM merge",
+      "Very low budget returns no eligible video/3D option",
+      "Each profile has at least one eligible demo laptop and PC"
+    ],
+    "profile_fixtures": [
+      {
+        "purpose": "office",
+        "requirements": {
+          "min_cpu_tier": 1,
+          "min_gpu_tier": 1,
+          "min_ram_gb": 8,
+          "min_ssd_gb": 256,
+          "min_vram_gb": 0,
+          "requires_dedicated_gpu": false
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L01",
+          "price_vnd": 7500000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C01",
+            "DEMO-M01",
+            "DEMO-R01",
+            "DEMO-S01",
+            "DEMO-P01",
+            "DEMO-K01"
+          ],
+          "price_vnd": 4650000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      },
+      {
+        "purpose": "programming",
+        "requirements": {
+          "min_cpu_tier": 2,
+          "min_gpu_tier": 1,
+          "min_ram_gb": 16,
+          "min_ssd_gb": 512,
+          "min_vram_gb": 0,
+          "requires_dedicated_gpu": false
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L03",
+          "price_vnd": 10500000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C02",
+            "DEMO-M01",
+            "DEMO-R02",
+            "DEMO-S04",
+            "DEMO-P01",
+            "DEMO-K01"
+          ],
+          "price_vnd": 6000000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      },
+      {
+        "purpose": "esports",
+        "requirements": {
+          "min_cpu_tier": 2,
+          "min_gpu_tier": 2,
+          "min_ram_gb": 16,
+          "min_ssd_gb": 512,
+          "min_vram_gb": 0,
+          "requires_dedicated_gpu": false
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L04",
+          "price_vnd": 11500000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C02",
+            "DEMO-M01",
+            "DEMO-R02",
+            "DEMO-S04",
+            "DEMO-P01",
+            "DEMO-K01"
+          ],
+          "price_vnd": 6000000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      },
+      {
+        "purpose": "aaa_gaming",
+        "requirements": {
+          "min_cpu_tier": 3,
+          "min_gpu_tier": 3,
+          "min_ram_gb": 16,
+          "min_ssd_gb": 1000,
+          "min_vram_gb": 0,
+          "requires_dedicated_gpu": true
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L07",
+          "price_vnd": 18500000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C03",
+            "DEMO-G02",
+            "DEMO-M03",
+            "DEMO-R04",
+            "DEMO-S03",
+            "DEMO-P02",
+            "DEMO-K02"
+          ],
+          "price_vnd": 16200000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      },
+      {
+        "purpose": "design_2d",
+        "requirements": {
+          "min_cpu_tier": 2,
+          "min_gpu_tier": 1,
+          "min_ram_gb": 16,
+          "min_ssd_gb": 512,
+          "min_vram_gb": 0,
+          "requires_dedicated_gpu": false
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L03",
+          "price_vnd": 10500000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C02",
+            "DEMO-M01",
+            "DEMO-R02",
+            "DEMO-S04",
+            "DEMO-P01",
+            "DEMO-K01"
+          ],
+          "price_vnd": 6000000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      },
+      {
+        "purpose": "video_3d",
+        "requirements": {
+          "min_cpu_tier": 3,
+          "min_gpu_tier": 3,
+          "min_ram_gb": 32,
+          "min_ssd_gb": 1000,
+          "min_vram_gb": 8,
+          "requires_dedicated_gpu": true
+        },
+        "cheapest_demo_laptop": {
+          "id": "DEMO-L09",
+          "price_vnd": 22900000
+        },
+        "cheapest_demo_pc": {
+          "ids": [
+            "DEMO-C03",
+            "DEMO-G02",
+            "DEMO-M03",
+            "DEMO-R05",
+            "DEMO-S03",
+            "DEMO-P02",
+            "DEMO-K02"
+          ],
+          "price_vnd": 17100000
+        },
+        "note": "Synthetic test reference only; no market recommendation. Price excludes peripherals unless budget reserved."
+      }
+    ]
+  }
+}
