@@ -1,126 +1,43 @@
-# Agent Instructions
+# Project Agent Instructions (Harness Map)
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+This repository uses a lightweight, deterministic **Harness Engineering** setup for Google Antigravity IDE. Keep this file minimal; read linked docs and skills only on demand.
 
-> **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
-> `.beads/issues.jsonl` is a passive export, not the wire protocol.
->
-> See [sync-concepts](https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
+## Workspace Map
+- `.beads/` — Source of truth for tasks, dependencies, leases, and persistent memories (`bd`).
+- `.agents/hooks.json` — Antigravity lifecycle hooks (context snapshot, guardrails, stall detection, stop check).
+- `.agents/skills/` — On-demand runbooks: [harness-workflow](.agents/skills/harness-workflow/SKILL.md), [bug-hunt](.agents/skills/bug-hunt/SKILL.md).
+- `harness/` — Deterministic Python 3.12 stdlib engine (`cli.py`, `core.py`, `hooks.py`) and declarative [policy.json](harness/policy.json).
+- `.githooks/pre-commit` — Staged guardrails + Beads hook chain.
+- `docs/` — Deep design & adoption reference: [harness-architecture.md](docs/harness-architecture.md).
 
-## Quick Reference
+## Beads Workflow (Mandatory)
+- Track all work in Beads, never ad-hoc markdown TODO lists.
+- Loop: `bd ready --json` -> `bd update <id> --claim` -> implement -> `python harness/cli.py verify --bead <id>` -> `bd close <id> --reason "Verified: <summary>"`.
+- Refresh long claims with `bd heartbeat <id>`; save durable facts with `bd remember "<fact>"`.
+- Before stopping or `/compact` with an open claim, run `python harness/cli.py checkpoint --bead <id>`.
+- In sandboxed terminals where `$HOME/.dolt` is read-only, set `DOLT_ROOT_PATH=.harness/dolt-home` when calling `bd` directly.
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-```
+## Risk-Based Adaptive Verification
+Run `python harness/cli.py verify [--bead <id>]` (never redundant manual suites):
+- **T0 (Docs/metadata)**: doc budget & local link guard only.
+- **T1 (Scoped code <=5 files, <=300 LOC)**: guardrails + syntax/architecture + tests.
+- **T2 (Cross-cutting/config/harness)**: guardrails + full tests + static `hunt`.
+- **T3 (Governance/security/auth/migrations)**: full T2 + explicit human review required.
 
-## Non-Interactive Shell Commands
+## Evidence-Based Completion
+- Closing a bead (`bd close`) is mechanically gated by `PreToolUse`: requires `--reason` and a passing verification receipt in `.harness/evidence/` matching the current workspace diff fingerprint.
 
-**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
+## Single-Agent Default & Dynamic Delegation
+- Default to **single-agent execution**.
+- Delegate to native `research` subagent only when exploring `>=4` unfamiliar modules or `>30 KB` noisy logs.
+- Delegate to native `self` subagent only for `>=2` independent beads with disjoint file ownership.
+- Every delegation prompt must specify Bead ID, file scope, acceptance criteria, and concise text-only output. Never start `/swarm` unless explicitly requested by the user.
 
-Shell commands like `cp`, `mv`, and `rm` may be aliased to include `-i` (interactive) mode on some systems, causing the agent to hang indefinitely waiting for y/n input.
+## Human Oversight & Approval Boundaries
+- Never bypass `PreToolUse` gates or weaken [policy.json](harness/policy.json) / [.agents/hooks.json](.agents/hooks.json).
+- Always obtain explicit human approval before: modifying harness governance files, pushing/force-pushing Git, resetting/cleaning working trees, deleting beads/data, publishing artifacts, or touching files outside the workspace.
 
-**Use these forms instead:**
-```bash
-# Force overwrite without prompting
-cp -f source dest           # NOT: cp source dest
-mv -f source dest           # NOT: mv source dest
-rm -f file                  # NOT: rm file
-
-# For recursive operations
-rm -rf directory            # NOT: rm -r directory
-cp -rf source dest          # NOT: cp -r source dest
-```
-
-**Other commands that may prompt:**
-- `scp` - use `-o BatchMode=yes` for non-interactive
-- `ssh` - use `-o BatchMode=yes` to fail instead of prompting
-- `apt-get` - use `-y` flag
-- `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-### Rules
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for durable project facts — not per-tool memory files, which fragment across accounts; keep per-operator preferences in your harness's own memory
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
-
-## Agent Context Profiles
-
-The managed Beads block is task-tracking guidance, not permission to override repository, user, or orchestrator instructions.
-
-- **Conservative (default)**: Use `bd` for task tracking. Do not run git commits, git pushes, or Dolt remote sync unless explicitly asked. At handoff, report changed files, validation, and suggested next commands.
-- **Minimal**: Keep tool instruction files as pointers to `bd prime`; use the same conservative git policy unless active instructions say otherwise.
-- **Team-maintainer**: Only when the repository explicitly opts in, agents may close beads, run quality gates, commit, and push as part of session close. A current "do not commit" or "do not push" instruction still wins.
-
-## Session Completion
-
-This protocol applies when ending a Beads implementation workflow. It is subordinate to explicit user, repository, and orchestrator instructions.
-
-1. **File issues for remaining work** - Create beads for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **Handle git/sync by active profile**:
-   ```bash
-   # Conservative/minimal/default: report status and proposed commands; wait for approval.
-   git status
-
-   # Team-maintainer opt-in only, unless current instructions forbid it:
-   git pull --rebase
-   git push
-   git status
-   ```
-5. **Hand off** - Summarize changes, validation, issue status, and any blocked sync/commit/push step
-
-**Critical rules:**
-- Explicit user or orchestrator instructions override this Beads block.
-- Do not commit or push without clear authority from the active profile or the current user request.
-- If a required sync or push is blocked, stop and report the exact command and error.
-<!-- END BEADS INTEGRATION -->
-
-<!-- BEGIN BEADS CODEX SETUP: generated by bd setup codex -->
-## Beads Issue Tracker
-
-Use Beads (`bd`) for durable task tracking in repositories that include it. Use the `beads` skill at `.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md` (global install) for Beads workflow guidance, then use the `bd` CLI for issue operations.
-
-### Quick Reference
-
-```bash
-bd ready                # Find available work
-bd show <id>            # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>           # Complete work
-bd prime                # Refresh Beads context
-```
-
-### Rules
-
-- Use `bd` for all task tracking; do not create markdown TODO lists.
-- Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
-- Keep durable project facts in Beads via `bd remember` rather than in per-tool memory files, which fragment across accounts; per-operator preferences belong in your harness's own memory.
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
-<!-- END BEADS CODEX SETUP -->
+## Maintenance & Recovery
+- Proactive defect scan: `python harness/cli.py hunt --all [--file-beads]`
+- Context & knowledge GC: `python harness/cli.py gc [--apply]`
+- Recover stale/abandoned beads: `python harness/cli.py recover --dry-run`

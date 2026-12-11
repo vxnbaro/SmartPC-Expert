@@ -1,0 +1,53 @@
+{
+  "harness-context": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python ../harness/hooks.py session-start",
+        "timeout": 15
+      }
+    ]
+  },
+  "harness-guardrails": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file|call_mcp_tool|mcp_.*apply_edits|mcp_.*run_checks",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../harness/hooks.py pre-tool",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  },
+  "harness-stall-detector": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../harness/hooks.py post-tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python ../harness/hooks.py pre-invocation",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ../harness/hooks.py stop",
+        "timeout": 8
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+DOLT_HOME="${REPO_ROOT}/.harness/dolt-home"
+mkdir -p "${DOLT_HOME}"
+export DOLT_ROOT_PATH="${DOLT_HOME}"
+export PYTHONUTF8=1
+
+if command -v python >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+else
+  echo "harness pre-commit: python not found on PATH" >&2
+  exit 1
+fi
+
+"${PYTHON_BIN}" "${REPO_ROOT}/harness/cli.py" guard --staged
+
+if [ -f "${REPO_ROOT}/.beads/hooks/pre-commit" ]; then
+  sh "${REPO_ROOT}/.beads/hooks/pre-commit" "$@"
+fi

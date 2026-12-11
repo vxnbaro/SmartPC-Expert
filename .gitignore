@@ -1,6 +1,9 @@
-# Harness ephemeral runtime artifacts (receipts & local telemetry)
+# Harness ephemeral runtime artifacts (receipts, local telemetry, sandbox dolt home)
 .harness/state/
 .harness/evidence/
+.harness/dolt-home/
+.harness/hooks/
+.beads.gate.lock
 
 # Python caches
 __pycache__/
@@ -20,10 +23,3 @@ __pycache__/
 Thumbs.db
 *.swp
 *.tmp
-
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*
