@@ -1,0 +1,29 @@
+# Harness ephemeral runtime artifacts (receipts & local telemetry)
+.harness/state/
+.harness/evidence/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets & local env overrides
+.env
+.env.*
+!.env.example
+
+# OS & editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
