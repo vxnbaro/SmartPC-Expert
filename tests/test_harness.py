@@ -70,7 +70,7 @@ class HarnessGuardTests(unittest.TestCase):
             bad_hooks = {
                 "broken-hook": {
                     "UnknownEvent": [],
-                    "SessionStart": [{"command": "python ../harness/does_not_exist.py"}],
+                    "SessionStart": [{"command": "python -S ../harness/does_not_exist.py"}],
                 }
             }
             (agents_dir / "hooks.json").write_text(json.dumps(bad_hooks), encoding="utf-8")
@@ -111,11 +111,55 @@ class HarnessVerificationAndHooksTests(unittest.TestCase):
         policy = core.load_policy(REPO_ROOT)
         self.assertEqual(core.classify_risk(["docs/guide.md"], 10, policy)["tier"], "T0")
         self.assertEqual(core.classify_risk(["src/app.py"], 20, policy)["tier"], "T1")
-        self.assertEqual(core.classify_risk(["harness/core.py"], 10, policy)["tier"], "T2")
+        self.assertEqual(core.classify_risk(["pyproject.toml"], 10, policy)["tier"], "T2")
         self.assertEqual(core.classify_risk([f"src/f{i}.py" for i in range(7)], 50, policy)["tier"], "T2")
-        t3 = core.classify_risk([".agents/hooks.json"], 5, policy)
+        t3 = core.classify_risk(["harness/hooks.py"], 5, policy)
         self.assertEqual(t3["tier"], "T3")
         self.assertTrue(t3["requires_human_review"])
+
+    def test_deleted_protected_file_classified_as_t3(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+            (root / ".agents").mkdir(exist_ok=True)
+            (root / ".agents" / "hooks.json").write_text("{}", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True, timeout=15)
+            subprocess.run(["git", "commit", "-m", "add hooks"], cwd=str(root), check=True, capture_output=True, timeout=15)
+            (root / ".agents" / "hooks.json").unlink()
+            changed = core.collect_changed_files(root, mode="working")
+            self.assertIn(".agents/hooks.json", changed)
+            self.assertEqual(core.classify_risk(changed, 1, core.load_policy(root))["tier"], "T3")
+
+    def test_t1_runs_targeted_tests_while_t2_runs_full_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+            (root / "src").mkdir()
+            (root / "tests").mkdir()
+            (root / "src" / "alpha.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (root / "src" / "beta.py").write_text("VALUE = 2\n", encoding="utf-8")
+            (root / "tests" / "test_alpha.py").write_text(
+                "import unittest\nclass AlphaTest(unittest.TestCase):\n    def test_ok(self): self.assertEqual(1, 1)\n",
+                encoding="utf-8",
+            )
+            (root / "tests" / "test_beta.py").write_text(
+                "import unittest\nclass BetaTest(unittest.TestCase):\n    def test_fail(self): self.assertEqual(1, 2)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True, timeout=15)
+            subprocess.run(["git", "commit", "-m", "add modules"], cwd=str(root), check=True, capture_output=True, timeout=15)
+
+            (root / "src" / "alpha.py").write_text("VALUE = 10\n", encoding="utf-8")
+            t1_receipt = core.run_verify(root, mode="working", bead_id="t1-task")
+            self.assertEqual(t1_receipt["tier"], "T1")
+            self.assertEqual(t1_receipt["test_scope"], "targeted")
+            self.assertTrue(t1_receipt["passed"])
+
+            (root / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+            t2_receipt = core.run_verify(root, mode="working", bead_id="t2-task")
+            self.assertEqual(t2_receipt["tier"], "T2")
+            self.assertEqual(t2_receipt["test_scope"], "full")
+            self.assertFalse(t2_receipt["passed"])
 
     def test_verify_receipt_and_pre_tool_evidence_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,28 +198,163 @@ class HarnessVerificationAndHooksTests(unittest.TestCase):
             self.assertEqual(stale["decision"], "deny")
             self.assertIn("stale", stale["reason"].lower())
 
-    def test_pre_tool_human_oversight_boundaries(self) -> None:
+    def test_evidence_gate_blocks_scope_downgrade_cross_bead_and_multi_bead(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+            (root / "docs").mkdir()
+            (root / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "code.py").write_text("X = 1\n", encoding="utf-8")
+
+            downgraded = core.run_verify(root, mode="working", explicit_files=["docs/note.md"], bead_id="bead-a")
+            self.assertEqual(downgraded["tier"], "T0")
+            self.assertTrue(downgraded["passed"])
+
+            blocked_scope = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": 'bd close bead-a --reason "ok"'}}},
+                root,
+            )
+            self.assertEqual(blocked_scope["decision"], "deny")
+            self.assertIn("does not cover", blocked_scope["reason"].lower())
+
+            full_receipt = core.run_verify(root, mode="working", bead_id="bead-a")
+            self.assertTrue(full_receipt["passed"])
+
+            cross_bead = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": 'bd close bead-b --reason "ok"'}}},
+                root,
+            )
+            self.assertEqual(cross_bead["decision"], "deny")
+
+            multi_bead = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": 'bd close bead-a bead-b --reason "ok"'}}},
+                root,
+            )
+            self.assertEqual(multi_bead["decision"], "deny")
+
+    def test_verify_clean_tree_inspects_last_commit_not_t0(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_app.py").write_text(
+                "import unittest\nclass AppTest(unittest.TestCase):\n    def test_fail(self): self.assertEqual(1, 2)\n",
+                encoding="utf-8",
+            )
+            (root / "src").mkdir()
+            (root / "src" / "app.py").write_text("X = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True, timeout=15)
+            subprocess.run(["git", "commit", "-m", "broken code"], cwd=str(root), check=True, capture_output=True, timeout=15)
+
+            receipt = core.run_verify(root, mode="working", bead_id="clean-1")
+            self.assertEqual(receipt["scope"], "last_commit")
+            self.assertNotEqual(receipt["tier"], "T0")
+            self.assertFalse(receipt["passed"])
+
+    def test_fingerprint_detects_staged_vs_unstaged_split_brain(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+            target = root / "file.txt"
+            target.write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "file.txt"], cwd=str(root), check=True, capture_output=True, timeout=15)
+            subprocess.run(["git", "commit", "-m", "v1"], cwd=str(root), check=True, capture_output=True, timeout=15)
+
+            target.write_text("v2-staged\n", encoding="utf-8")
+            subprocess.run(["git", "add", "file.txt"], cwd=str(root), check=True, capture_output=True, timeout=15)
+            target.write_text("v3-working\n", encoding="utf-8")
+            fp1 = core.compute_workspace_fingerprint(root)["fingerprint"]
+
+            target.write_text("v2-staged-changed\n", encoding="utf-8")
+            subprocess.run(["git", "add", "file.txt"], cwd=str(root), check=True, capture_output=True, timeout=15)
+            target.write_text("v3-working\n", encoding="utf-8")
+            fp2 = core.compute_workspace_fingerprint(root)["fingerprint"]
+            self.assertNotEqual(fp1, fp2)
+
+    def test_evidence_gate_catches_global_flags_short_force_chained_and_t3(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_temp_repo(root)
 
-            deny_res = hooks.handle_pre_tool(
-                {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}},
+            global_flag = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "bd --sandbox -q close task-1"}}},
                 root,
             )
-            self.assertEqual(deny_res["decision"], "deny")
+            self.assertEqual(global_flag["decision"], "deny")
 
-            ask_push = hooks.handle_pre_tool(
-                {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push origin feature"}}},
+            short_force = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "bd close task-1 -f"}}},
                 root,
             )
-            self.assertEqual(ask_push["decision"], "force_ask")
+            self.assertEqual(short_force["decision"], "force_ask")
 
-            ask_edit = hooks.handle_pre_tool(
-                {"toolCall": {"name": "edit_file", "args": {"Path": str(root / "harness" / "policy.json")}}},
+            done_force = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "bd done task-1 --force"}}},
                 root,
             )
-            self.assertEqual(ask_edit["decision"], "force_ask")
+            self.assertEqual(done_force["decision"], "force_ask")
+
+            (root / "docs").mkdir()
+            (root / "docs" / "a.md").write_text("# A\n", encoding="utf-8")
+            core.run_verify(root, mode="working", bead_id="ok-1")
+            chained = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": 'bd close ok-1 --reason "ok"; bd close unverified-2 --reason "ok"'}}},
+                root,
+            )
+            self.assertEqual(chained["decision"], "deny")
+
+            (root / "auth_service.py").write_text("OK = True\n", encoding="utf-8")
+            t3_receipt = core.run_verify(root, mode="working", bead_id="t3-bead")
+            self.assertEqual(t3_receipt["tier"], "T3")
+            self.assertTrue(t3_receipt["passed"])
+            t3_close = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": 'bd close t3-bead --reason "Verified T3"'}}},
+                root,
+            )
+            self.assertEqual(t3_close["decision"], "force_ask")
+
+    def test_pre_tool_human_oversight_boundaries_and_fail_safe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_temp_repo(root)
+
+            deny_cmd = "git " + "push " + "--force origin main"
+            self.assertEqual(
+                hooks.handle_pre_tool({"toolCall": {"name": "run_command", "args": {"CommandLine": deny_cmd}}}, root)["decision"],
+                "deny",
+            )
+            for risky_cmd in (
+                "git push origin feature",
+                "git commit --no-verify -m bypass",
+                "git commit -n -m bypass",
+                "git config core.hooksPath /tmp",
+                "remove-item .agents/hooks.json",
+                "python -c \"open('harness/hooks.py','w').write('x')\"",
+                "bd --sandbox delete task-1",
+                "bd gc -f",
+            ):
+                res = hooks.handle_pre_tool({"toolCall": {"name": "run_command", "args": {"CommandLine": risky_cmd}}}, root)
+                self.assertEqual(res["decision"], "force_ask", msg=f"Expected force_ask for: {risky_cmd}")
+
+            for protected_rel in ("harness/policy.json", "harness/hooks.py", "harness/core.py", "harness/cli.py"):
+                res = hooks.handle_pre_tool(
+                    {"toolCall": {"name": "edit_file", "args": {"Path": str(root / protected_rel)}}},
+                    root,
+                )
+                self.assertEqual(res["decision"], "force_ask", msg=f"Expected force_ask for: {protected_rel}")
+
+            benign_verify = hooks.handle_pre_tool(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "python harness/cli.py verify --bead x"}}},
+                root,
+            )
+            self.assertEqual(benign_verify["decision"], "allow")
+
+            readonly_mcp = hooks.handle_pre_tool(
+                {"toolCall": {"name": "call_mcp_tool", "args": {"ToolName": "batch_search", "Arguments": {}}}},
+                root,
+            )
+            self.assertEqual(readonly_mcp["decision"], "allow")
 
             ask_mcp = hooks.handle_pre_tool(
                 {
@@ -192,43 +371,43 @@ class HarnessVerificationAndHooksTests(unittest.TestCase):
             self.assertEqual(ask_mcp["decision"], "force_ask")
 
             outside_path = str(root.parent / "outside_secret.txt")
-            ask_outside = hooks.handle_pre_tool(
-                {"toolCall": {"name": "write_file", "args": {"Path": outside_path}}},
-                root,
+            self.assertEqual(
+                hooks.handle_pre_tool({"toolCall": {"name": "write_file", "args": {"Path": outside_path}}}, root)["decision"],
+                "force_ask",
             )
-            self.assertEqual(ask_outside["decision"], "force_ask")
 
-    def test_stall_detector_debounced_and_resets_on_progress(self) -> None:
+            (root / "harness" / "policy.json").write_text("{corrupt", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-S", str(REPO_ROOT / "harness" / "hooks.py"), "pre-tool"],
+                input=json.dumps({"workspacePaths": [str(root)], "toolCall": {"name": "run_command", "args": {"CommandLine": "echo hi"}}}),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=15,
+                check=True,
+            )
+            self.assertEqual(json.loads(proc.stdout)["decision"], "force_ask")
+
+    def test_stall_guard_blocks_repeated_failure_and_resets_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_temp_repo(root)
             art_dir = root / "artifacts"
             base = {"conversationId": "conv-stall", "artifactDirectoryPath": str(art_dir)}
-            failing_call = {
-                **base,
-                "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/"}},
-                "error": "exit status 1",
-            }
+            tool_call = {"name": "run_command", "args": {"CommandLine": "pytest tests/"}}
+
+            self.assertEqual(hooks.handle_post_tool({**base, "toolCall": tool_call}, root), {})
+            self.assertFalse(hooks.resolve_state_file(base, root).exists())
+
             for _ in range(3):
-                self.assertEqual(hooks.handle_post_tool(failing_call, root), {})
+                self.assertEqual(hooks.handle_post_tool({**base, "toolCall": tool_call, "error": "exit status 1"}, root), {})
 
-            first_alert = hooks.handle_pre_invocation({**base, "invocationNum": 3}, root)
-            self.assertIn("injectSteps", first_alert)
-            msg = first_alert["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("Stall Detector", msg)
+            blocked = hooks.handle_pre_tool({**base, "toolCall": tool_call}, root)
+            self.assertEqual(blocked["decision"], "deny")
+            self.assertIn("Stall Guard", blocked["reason"])
 
-            debounced = hooks.handle_pre_invocation({**base, "invocationNum": 4}, root)
-            self.assertEqual(debounced, {})
-
-            hooks.handle_post_tool(
-                {
-                    **base,
-                    "toolCall": {"name": "run_command", "args": {"CommandLine": "python harness/cli.py verify"}},
-                },
-                root,
-            )
-            after_reset = hooks.handle_pre_invocation({**base, "invocationNum": 5}, root)
-            self.assertEqual(after_reset, {})
+            after_reset = hooks.handle_pre_tool({**base, "toolCall": tool_call}, root)
+            self.assertEqual(after_reset["decision"], "allow")
 
     def test_stop_hook_respects_continuation_and_reason(self) -> None:
         self.assertEqual(
@@ -240,51 +419,45 @@ class HarnessVerificationAndHooksTests(unittest.TestCase):
             {},
         )
 
-    def test_session_start_hook_subprocess_from_agents_dir(self) -> None:
-        payload = {
-            "conversationId": "e2e-session-check",
-            "workspacePaths": [str(REPO_ROOT)],
-            "cwd": str(REPO_ROOT),
-            "hookEventName": "SessionStart",
-        }
-        proc = subprocess.run(
-            [sys.executable, "../harness/hooks.py", "session-start"],
+    def test_session_start_and_cmd_c_hooks_from_agents_dir(self) -> None:
+        ws = str(REPO_ROOT)
+        cmd_prefix = ["cmd", "/c"] if os.name == "nt" else ["sh", "-c"]
+
+        s_proc = subprocess.run(
+            [*cmd_prefix, "python -S ../harness/hooks.py session-start"],
             cwd=str(REPO_ROOT / ".agents"),
-            input=json.dumps(payload),
+            input=json.dumps({"conversationId": "e2e-session", "workspacePaths": [ws], "cwd": ws, "hookEventName": "SessionStart"}),
             capture_output=True,
             text=True,
             encoding="utf-8",
             timeout=15,
             check=True,
         )
-        parsed = json.loads(proc.stdout)
-        self.assertEqual(set(parsed.keys()), {"injectSteps"})
-        text = parsed["injectSteps"][0]["systemMessage"]["systemMessage"]
+        s_parsed = json.loads(s_proc.stdout)
+        self.assertEqual(set(s_parsed.keys()), {"injectSteps"})
+        text = s_parsed["injectSteps"][0]["systemMessage"]["systemMessage"]
         self.assertIn("[Harness Session Snapshot]", text)
         self.assertNotIn("No memories stored.", text)
         self.assertLessEqual(len(text), 2600)
 
-    def test_cmd_c_pre_tool_and_stop_hooks_from_agents_dir(self) -> None:
-        ws = str(REPO_ROOT)
-        pre_payload = {
-            "conversationId": "e2e-cmd",
-            "workspacePaths": [ws],
-            "cwd": ws,
-            "toolCall": {"id": "t1", "name": "run_command", "args": {"CommandLine": "git push origin main"}},
-        }
-        cmd_prefix = ["cmd", "/c"] if os.name == "nt" else ["sh", "-c"]
-        proc = subprocess.run(
-            [*cmd_prefix, "python ../harness/hooks.py pre-tool"],
+        p_proc = subprocess.run(
+            [*cmd_prefix, "python -S ../harness/hooks.py pre-tool"],
             cwd=str(REPO_ROOT / ".agents"),
-            input=json.dumps(pre_payload),
+            input=json.dumps(
+                {
+                    "conversationId": "e2e-cmd",
+                    "workspacePaths": [ws],
+                    "cwd": ws,
+                    "toolCall": {"id": "t1", "name": "run_command", "args": {"CommandLine": "git push origin main"}},
+                }
+            ),
             capture_output=True,
             text=True,
             encoding="utf-8",
             timeout=15,
             check=True,
         )
-        parsed = json.loads(proc.stdout)
-        self.assertEqual(parsed.get("decision"), "force_ask")
+        self.assertEqual(json.loads(p_proc.stdout).get("decision"), "force_ask")
 
     def test_hunt_reports_zero_findings_on_real_workspace(self) -> None:
         result = core.run_hunt(REPO_ROOT, mode="all")

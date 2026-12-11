@@ -11,15 +11,18 @@
   "protected_paths": [
     ".agents/hooks.json",
     "harness/policy.json",
-    ".githooks/*"
+    "harness/hooks.py",
+    "harness/core.py",
+    "harness/cli.py",
+    ".githooks/*",
+    ".harness/hooks/*"
   ],
   "approval_command_patterns": [
     "\\bgit\\s+push\\b",
     "\\bgit\\s+reset\\s+--hard\\b",
     "\\bgit\\s+clean\\s+-[a-zA-Z]*f",
-    "\\bbd\\s+delete\\b",
-    "\\bbd\\s+gc\\b.*--force\\b",
-    "\\bbd\\s+close\\b.*--force\\b",
+    "\\bgit\\s+commit\\b.*(?:--no-verify|\\s-n\\b)",
+    "\\bgit\\s+config\\b.*\\bcore\\.hooksPath\\b",
     "\\bnpm\\s+publish\\b",
     "\\bpnpm\\s+publish\\b",
     "\\bDROP\\s+(TABLE|DATABASE|SCHEMA)\\b"
@@ -46,7 +49,6 @@
       "docs/*"
     ],
     "T2_globs": [
-      "harness/*",
       "pyproject.toml",
       "package.json",
       "requirements*.txt",
@@ -58,7 +60,11 @@
     "T3_globs": [
       ".agents/hooks.json",
       "harness/policy.json",
+      "harness/hooks.py",
+      "harness/core.py",
+      "harness/cli.py",
       ".githooks/*",
+      ".harness/hooks/*",
       "*auth*",
       "*security*",
       "*migration*",
@@ -101,6 +107,9 @@
     }
   },
   "verification": {
+    "targeted_test_commands": [
+      "auto"
+    ],
     "test_commands": [
       "auto"
     ],
@@ -110,7 +119,6 @@
   "stall": {
     "max_repeat_failures": 3,
     "max_file_thrash": 4,
-    "max_invocations_without_progress": 12,
     "lease_reclaim_grace": "15m",
     "state_ttl_days": 7
   }

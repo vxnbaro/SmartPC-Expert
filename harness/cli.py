@@ -31,7 +31,7 @@ def format_human_summary(data: dict[str, Any]) -> str:
     if "tier" in data and "checks" in data:
         status = "PASS" if data["passed"] else "FAIL"
         lines.append(
-            f"[verify] {status} | tier={data['tier']} | fingerprint={data['diff_fingerprint']} | receipt={data.get('receipt_path', '')}"
+            f"[verify] {status} | tier={data['tier']} | scope={data.get('scope', data.get('mode', ''))} | tests={data.get('test_scope', '')} | fingerprint={data['diff_fingerprint']} | receipt={data.get('receipt_path', '')}"
         )
         for reason in data.get("risk_reasons", []):
             lines.append(f"  risk: {reason}")
