@@ -24,3 +24,13 @@ __pycache__/
 Thumbs.db
 *.swp
 *.tmp
+
+# Local development and QA artifacts (not part of runtime distribution)
+/.agents/
+/.beads/
+/.githooks/
+/harness/
+/tests/
+/docs/
+/handoff/
+/AGENTS.md

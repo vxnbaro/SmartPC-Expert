@@ -15,8 +15,9 @@ Hệ chuyên gia học thuật tư vấn chọn **Laptop** hoặc **PC để bà
   - [recommendation.py](smartpc/recommendation.py): Lọc/xếp hạng laptop và tìm kiếm PC quay lui + cắt tỉa cận dưới (`BUD01–BUD06`).
   - [explanation.py](smartpc/explanation.py): Sinh giải thích thực tế từ vết luật và kết quả kiểm tra tương thích.
   - [service.py](smartpc/service.py): Xác thực đầu vào và điều phối quy trình tư vấn (`consult`).
-- [data/knowledge_base.json](data/knowledge_base.json): Cơ sở tri thức runtime (bản sao nguyên vẹn từ [handoff/knowledge_base.json](handoff/knowledge_base.json) — 35 luật, 38 bản ghi tổng hợp, 16 quan sát tham chiếu).
-- [tests/](tests/test_service.py): Bộ kiểm thử đơn vị, tích hợp, đối chiếu vét cạn 11.520 tổ hợp PC (`test_recommendation.py`), UI `AppTest` (`test_app.py`) và kiểm thử harness ([test_harness.py](tests/test_harness.py)).
+- [data/knowledge_base.json](data/knowledge_base.json): Cơ sở tri thức runtime — 35 luật, 38 bản ghi tổng hợp, 16 quan sát tham chiếu.
+- [requirements.txt](requirements.txt): Dependencies chạy ứng dụng.
+- [.streamlit/config.toml](.streamlit/config.toml): Cấu hình Streamlit.
 
 ## Cài đặt và chạy cục bộ (Windows 11 / Python 3.12)
 
@@ -28,17 +29,9 @@ python -m venv .venv
 
 Mở trình duyệt tại `http://localhost:8501`.
 
-## Chạy kiểm thử
+## Triển khai
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-Chạy kiểm thử theo từng mô-đun:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest -v tests/test_knowledge.py tests/test_inference.py tests/test_compatibility.py tests/test_recommendation.py tests/test_service.py tests/test_app.py
-```
+[SmartPC Expert trên Streamlit Community Cloud](https://smartpc-expert.streamlit.app/) — cần tài khoản được cấp quyền xem. Repository này chứa mã nguồn và các tệp cần thiết để chạy ứng dụng.
 
 ## Bảo trì cơ sở tri thức (FR38)
 
