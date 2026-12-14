@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
+from smartpc.prolog import DEFAULT_KB_PATH, export_knowledge
 from smartpc.models import (
     CaseItem,
     CpuItem,
@@ -355,7 +355,10 @@ def _validate_schema(raw_schema: Any, errors: list[str]) -> KnowledgeSchema | No
                     "schema.default_derived_facts.recommended_device_types must be an empty list []"
                 )
 
-    for key, val in raw_defaults.items():
+    for key in dict.fromkeys((*REQUIRED_DEFAULT_DERIVED_KEYS, *raw_defaults)):
+        if key not in raw_defaults:
+            continue
+        val = raw_defaults[key]
         if not _is_non_empty_str(key):
             errors.append("schema.default_derived_facts contains empty key")
             continue
@@ -1272,18 +1275,5 @@ def validate_knowledge(data: Any) -> KnowledgeBase:
     )
 
 
-def load_knowledge(path: str | Path) -> KnowledgeBase:
-    file_path = Path(path)
-    try:
-        raw_text = file_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise KnowledgeValidationError([f"Unable to read knowledge base file '{file_path}': {exc}"]) from exc
-    except UnicodeDecodeError as exc:
-        raise KnowledgeValidationError([f"Invalid UTF-8 in knowledge base file '{file_path}' at byte {exc.start}"]) from exc
-    try:
-        data = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
-        raise KnowledgeValidationError([f"Malformed JSON in '{file_path}': {exc.msg} at line {exc.lineno}"]) from exc
-    except (ValueError, RecursionError) as exc:
-        raise KnowledgeValidationError([f"Unsupported JSON value or nesting in '{file_path}'"]) from exc
-    return validate_knowledge(data)
+def load_knowledge(path: str | Path = DEFAULT_KB_PATH) -> KnowledgeBase:
+    return validate_knowledge(export_knowledge(path))

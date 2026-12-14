@@ -7,7 +7,7 @@ from typing import Any
 import streamlit as st
 
 from smartpc.explanation import build_data_disclaimer, format_vnd, summarize_trace
-from smartpc.knowledge import load_knowledge
+from smartpc.knowledge import DEFAULT_KB_PATH, load_knowledge
 from smartpc.models import (
     ConsultationResult,
     DeviceRecommendations,
@@ -19,7 +19,6 @@ from smartpc.models import (
 )
 from smartpc.service import consult, parse_strict_vnd_input, validate_user_input
 
-DEFAULT_KB_PATH = Path(__file__).resolve().parent / "data" / "knowledge_base.json"
 
 PURPOSE_LABELS: dict[str, str] = {
     "office": "Học tập & Văn phòng (office)",
@@ -320,7 +319,7 @@ def main() -> None:
         st.session_state["last_snapshot"] = None
         st.session_state["last_knowledge"] = None
         st.session_state["consultation_requested"] = False
-        st.error("Lỗi nạp hoặc xác thực cơ sở tri thức JSON. Không thể đưa ra đề xuất an toàn.")
+        st.error("Lỗi nạp hoặc xác thực cơ sở tri thức Prolog. Không thể đưa ra đề xuất an toàn.")
         for err in exc.errors:
             st.error(err)
         return
